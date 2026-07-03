@@ -297,6 +297,61 @@ async function elevenLabsTts(text, voiceId, previousText, nextText, env) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+async function elevenLabsJson(path, params, env) {
+  const apiKey = env.ELEVENLABS_API_KEY || "";
+  if (!apiKey) throw clientError("ELEVENLABS_API_KEY is missing from environment variables.", 500);
+
+  const url = new URL(`https://api.elevenlabs.io${path}`);
+  for (const [key, value] of Object.entries(params || {})) {
+    url.searchParams.set(key, value);
+  }
+  const response = await fetch(url, {
+    headers: {
+      "xi-api-key": apiKey,
+    },
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw clientError(`ElevenLabs voices request failed (${response.status}): ${detail}`, 502);
+  }
+  return response.json();
+}
+
+function voiceIsLibraryLike(voice) {
+  const sharing = voice?.sharing || {};
+  return Boolean(sharing.enabled_in_library || sharing.public_owner_id || sharing.original_voice_id);
+}
+
+async function chooseAvailableVoiceId(env, exclude = new Set()) {
+  const queries = [
+    { voice_type: "non-community", page_size: "100" },
+    { voice_type: "default", page_size: "100" },
+    { page_size: "100" },
+  ];
+
+  for (const params of queries) {
+    const data = await elevenLabsJson("/v2/voices", params, env);
+    const voices = Array.isArray(data.voices) ? data.voices : [];
+    const usable = voices.filter((voice) => {
+      const voiceId = String(voice.voice_id || "").trim();
+      if (!voiceId || exclude.has(voiceId)) return false;
+      if (params.voice_type !== "default" && voiceIsLibraryLike(voice)) return false;
+      return true;
+    });
+
+    if (usable.length) {
+      const priority = { generated: 0, cloned: 1, premade: 2, professional: 3 };
+      usable.sort((a, b) => (priority[a.category] ?? 9) - (priority[b.category] ?? 9));
+      return usable[0].voice_id;
+    }
+  }
+
+  throw clientError(
+    "No API-usable ElevenLabs voice was found for this free account. In ElevenLabs, create or add a voice under My Voices, then try again.",
+    402,
+  );
+}
+
 async function buildRenderResponse(payload, env) {
   const duration = Number(payload.duration || 0);
   if (!Number.isFinite(duration)) throw clientError("duration must be a number.");
@@ -306,10 +361,9 @@ async function buildRenderResponse(payload, env) {
   const script = segments.map((segment) => `[${segment.start.toFixed(2)}s - ${segment.end.toFixed(2)}s] ${segment.text}`).join("\n\n") + "\n";
 
   const baseResponse = { duration: Number(duration.toFixed(2)), segments, script };
-  if (!apiKey || !voiceId) {
+  if (!apiKey) {
     const missing = [];
     if (!apiKey) missing.push("ELEVENLABS_API_KEY");
-    if (!voiceId) missing.push("ELEVENLABS_VOICE_ID");
     return {
       ...baseResponse,
       status: "plan_ready",
@@ -317,11 +371,20 @@ async function buildRenderResponse(payload, env) {
     };
   }
 
+  let activeVoiceId = voiceId || await chooseAvailableVoiceId(env);
+
   for (let index = 0; index < segments.length; index += 1) {
     const segment = segments[index];
     const previousText = index > 0 ? segments[index - 1].text : "";
     const nextText = index < segments.length - 1 ? segments[index + 1].text : "";
-    const audio = await elevenLabsTts(segment.text, voiceId, previousText, nextText, env);
+    let audio;
+    try {
+      audio = await elevenLabsTts(segment.text, activeVoiceId, previousText, nextText, env);
+    } catch (error) {
+      if (!String(error.message || "").includes("paid_plan_required")) throw error;
+      activeVoiceId = await chooseAvailableVoiceId(env, new Set([activeVoiceId]));
+      audio = await elevenLabsTts(segment.text, activeVoiceId, previousText, nextText, env);
+    }
     segment.audio_mime = "audio/mpeg";
     segment.audio_base64 = base64Encode(audio);
   }

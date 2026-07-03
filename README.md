@@ -13,7 +13,6 @@ Edit `.env` and add:
 
 ```bash
 ELEVENLABS_API_KEY=your_key_here
-ELEVENLABS_VOICE_ID=your_voice_id_here
 ```
 
 Install FFmpeg if needed, then run:
@@ -40,7 +39,7 @@ This project includes:
 In the Tencent Cloud EdgeOne Makers console:
 
 1. Create or import a project from your GitHub repo.
-2. Set environment variables: `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, and optionally `ELEVENLABS_MODEL_ID`.
+2. Set environment variables: `ELEVENLABS_API_KEY`, and optionally `ELEVENLABS_MODEL_ID`.
 3. Keep the build settings from `edgeone.json`: build command `npm run build`, output directory `dist`.
 4. Deploy.
 
@@ -61,6 +60,8 @@ edgeone pages deploy
 5. The browser syncs the returned audio with the local video and can export a WebM.
 
 If the ElevenLabs key is missing, the app still creates the timed script plan so you can review timing before generating audio.
+
+Free ElevenLabs accounts cannot use public Voice Library voices through the API. The app asks ElevenLabs for an API-usable voice in your account automatically.
 
 ## Notes
 

@@ -51,9 +51,11 @@ if CLOUD_FUNCTIONS_DIR.exists():
 try:
     from voiceover_core import ClientError as EdgeClientError
     from voiceover_core import build_render_response as build_edge_render_response
+    from voiceover_core import choose_available_voice_id as choose_edge_available_voice_id
 except Exception:
     EdgeClientError = None
     build_edge_render_response = None
+    choose_edge_available_voice_id = None
 
 
 def env_int(name: str, default_value: int) -> int:
@@ -711,22 +713,34 @@ def render_project(input_path: Path, run_dir: Path, fields: dict[str, str]) -> d
         "segments": [asdict(segment) for segment in segments],
     }
 
-    if not api_key or not voice_id:
+    if not api_key:
         missing = []
-        if not api_key:
-            missing.append("ELEVENLABS_API_KEY")
-        if not voice_id:
-            missing.append("ELEVENLABS_VOICE_ID")
+        missing.append("ELEVENLABS_API_KEY")
         return {
             **base_response,
             "status": "plan_ready",
             "message": f"Timed script created. Add {', '.join(missing)} to .env, then render again.",
         }
 
+    if not voice_id:
+        if choose_edge_available_voice_id is None:
+            return {
+                **base_response,
+                "status": "plan_ready",
+                "message": "Timed script created. Voice auto-selection is unavailable in this local run.",
+            }
+        voice_id = choose_edge_available_voice_id()
+
     for index, segment in enumerate(segments):
         previous_text = segments[index - 1].text if index > 0 else ""
         next_text = segments[index + 1].text if index < len(segments) - 1 else ""
-        elevenlabs_tts(segment.text, run_dir / f"segment_{segment.index:02d}.mp3", voice_id, previous_text, next_text)
+        try:
+            elevenlabs_tts(segment.text, run_dir / f"segment_{segment.index:02d}.mp3", voice_id, previous_text, next_text)
+        except Exception as exc:
+            if "paid_plan_required" not in str(exc) or choose_edge_available_voice_id is None:
+                raise
+            voice_id = choose_edge_available_voice_id({voice_id})
+            elevenlabs_tts(segment.text, run_dir / f"segment_{segment.index:02d}.mp3", voice_id, previous_text, next_text)
 
     voiceover_path = build_voiceover_track(run_dir, segments, duration)
     output_path = run_dir / "final_voiceover.mp4"
@@ -769,8 +783,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     "ffmpeg": shutil.which("ffmpeg") is not None,
                     "ffprobe": shutil.which("ffprobe") is not None,
                     "elevenlabsConfigured": bool(os.environ.get("ELEVENLABS_API_KEY", "").strip()),
-                    "voiceConfigured": bool(os.environ.get("ELEVENLABS_VOICE_ID", "").strip()),
-                    "voiceId": os.environ.get("ELEVENLABS_VOICE_ID", "").strip(),
+                    "autoVoiceSelection": True,
                     "modelId": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_multilingual_v2"),
                     "maxUploadMb": env_int("MAX_UPLOAD_MB", 500),
                     "serverlessVideoUpload": False,

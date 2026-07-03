@@ -299,6 +299,67 @@ def build_segments(duration: float, payload: dict) -> list[Segment]:
     return segments
 
 
+def elevenlabs_api_key() -> str:
+    return os.environ.get("ELEVENLABS_API_KEY", "").strip()
+
+
+def elevenlabs_get_json(path: str, params: dict[str, str] | None = None) -> dict:
+    api_key = elevenlabs_api_key()
+    if not api_key:
+        raise ClientError("ELEVENLABS_API_KEY is missing from environment variables.", 500)
+
+    query = f"?{urllib.parse.urlencode(params)}" if params else ""
+    request = urllib.request.Request(
+        f"https://api.elevenlabs.io{path}{query}",
+        method="GET",
+        headers={"xi-api-key": api_key},
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise ClientError(f"ElevenLabs voices request failed ({exc.code}): {detail}", 502) from exc
+    except urllib.error.URLError as exc:
+        raise ClientError(f"Could not reach ElevenLabs: {exc.reason}", 502) from exc
+
+
+def voice_is_library_like(voice: dict) -> bool:
+    sharing = voice.get("sharing") or {}
+    return bool(sharing.get("enabled_in_library") or sharing.get("public_owner_id") or sharing.get("original_voice_id"))
+
+
+def choose_available_voice_id(exclude: set[str] | None = None) -> str:
+    exclude = exclude or set()
+    queries = [
+        {"voice_type": "non-community", "page_size": "100"},
+        {"voice_type": "default", "page_size": "100"},
+        {"page_size": "100"},
+    ]
+
+    for params in queries:
+        voices = elevenlabs_get_json("/v2/voices", params).get("voices", [])
+        usable = []
+        for voice in voices:
+            voice_id = str(voice.get("voice_id", "")).strip()
+            if not voice_id or voice_id in exclude:
+                continue
+            if params.get("voice_type") != "default" and voice_is_library_like(voice):
+                continue
+            usable.append(voice)
+
+        if usable:
+            preferred_categories = {"generated": 0, "cloned": 1, "premade": 2, "professional": 3}
+            usable.sort(key=lambda item: preferred_categories.get(str(item.get("category", "")), 9))
+            return str(usable[0]["voice_id"])
+
+    raise ClientError(
+        "No API-usable ElevenLabs voice was found for this free account. In ElevenLabs, create or add a voice under My Voices, then try again.",
+        402,
+    )
+
+
 def elevenlabs_tts(text: str, voice_id: str, previous_text: str, next_text: str) -> bytes:
     api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     if not api_key:
@@ -362,22 +423,28 @@ def build_render_response(payload: dict) -> dict:
         "script": "\n\n".join(f"[{segment.start:.2f}s - {segment.end:.2f}s] {segment.text}" for segment in segments) + "\n",
     }
 
-    if not api_key or not voice_id:
+    if not api_key:
         missing = []
-        if not api_key:
-            missing.append("ELEVENLABS_API_KEY")
-        if not voice_id:
-            missing.append("ELEVENLABS_VOICE_ID")
+        missing.append("ELEVENLABS_API_KEY")
         return {
             **base_response,
             "status": "plan_ready",
             "message": f"Timed script created. Add {', '.join(missing)} to Makers environment variables, then render again.",
         }
 
+    if not voice_id:
+        voice_id = choose_available_voice_id()
+
     for index, segment in enumerate(segments):
         previous_text = segments[index - 1].text if index > 0 else ""
         next_text = segments[index + 1].text if index < len(segments) - 1 else ""
-        audio = elevenlabs_tts(segment.text, voice_id, previous_text, next_text)
+        try:
+            audio = elevenlabs_tts(segment.text, voice_id, previous_text, next_text)
+        except ClientError as exc:
+            if "paid_plan_required" not in str(exc):
+                raise
+            voice_id = choose_available_voice_id({voice_id})
+            audio = elevenlabs_tts(segment.text, voice_id, previous_text, next_text)
         segment.audio_mime = "audio/mpeg"
         segment.audio_base64 = base64.b64encode(audio).decode("ascii")
 
@@ -395,8 +462,7 @@ def public_config() -> dict:
         "ffmpeg": False,
         "ffprobe": False,
         "elevenlabsConfigured": bool(os.environ.get("ELEVENLABS_API_KEY", "").strip()),
-        "voiceConfigured": bool(os.environ.get("ELEVENLABS_VOICE_ID", "").strip()),
-        "voiceId": os.environ.get("ELEVENLABS_VOICE_ID", "").strip(),
+        "autoVoiceSelection": True,
         "modelId": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_multilingual_v2"),
         "maxUploadMb": 0,
         "serverlessVideoUpload": False,

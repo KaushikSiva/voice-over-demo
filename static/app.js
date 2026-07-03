@@ -14,7 +14,6 @@ const steps = Array.from(document.querySelectorAll("#steps li"));
 const timeline = document.querySelector("#timeline");
 const segmentCount = document.querySelector("#segmentCount");
 const systemStatus = document.querySelector("#systemStatus");
-const voiceIdInput = document.querySelector("#voiceId");
 const downloadActions = document.querySelector("#downloadActions");
 
 let sourceObjectUrl = null;
@@ -46,7 +45,6 @@ function escapeHtml(value) {
 function setSystemStatus(config) {
   const missing = [];
   if (!config.elevenlabsConfigured) missing.push("ElevenLabs key");
-  if (!config.voiceConfigured) missing.push("voice ID");
 
   const dotClass = missing.length ? "warn" : "";
   const runtime = config.mode === "local" ? "Local" : "EdgeOne";
@@ -54,10 +52,6 @@ function setSystemStatus(config) {
     <span class="dot ${dotClass}"></span>
     <span>${missing.length ? `Missing ${missing.join(", ")}` : `${runtime} ready`}</span>
   `;
-
-  if (config.voiceId && voiceIdInput) {
-    voiceIdInput.placeholder = config.voiceId;
-  }
 }
 
 function setStep(index) {
