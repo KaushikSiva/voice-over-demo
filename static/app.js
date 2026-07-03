@@ -466,10 +466,28 @@ async function exportSyncedWebM() {
 async function loadConfig() {
   try {
     const response = await fetch("/api/config");
-    const config = await response.json();
+    const config = await readJsonResponse(response, "config");
     setSystemStatus(config);
   } catch {
     systemStatus.innerHTML = `<span class="dot bad"></span><span>Server unavailable</span>`;
+  }
+}
+
+async function readJsonResponse(response, label) {
+  const text = await response.text();
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    const startsWithHtml = text.trimStart().startsWith("<");
+    if (startsWithHtml) {
+      throw new Error(`The ${label} API returned HTML instead of JSON. Check that EdgeOne Cloud Functions are enabled and redeploy the latest GitHub commit.`);
+    }
+    throw new Error(`The ${label} API returned ${contentType || "an unknown content type"}.`);
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`The ${label} API returned invalid JSON.`);
   }
 }
 
@@ -527,7 +545,7 @@ form.addEventListener("submit", async (event) => {
       },
       body: JSON.stringify(collectPayload()),
     });
-    const result = await response.json();
+    const result = await readJsonResponse(response, "render");
     if (!response.ok) {
       throw new Error(result.error || "Render failed.");
     }

@@ -45,6 +45,7 @@ load_dotenv(BASE_DIR / ".env")
 
 CLOUD_FUNCTIONS_DIR = BASE_DIR / "cloud-functions"
 if CLOUD_FUNCTIONS_DIR.exists():
+    sys.path.insert(0, str(CLOUD_FUNCTIONS_DIR / "api"))
     sys.path.insert(0, str(CLOUD_FUNCTIONS_DIR))
 
 try:
