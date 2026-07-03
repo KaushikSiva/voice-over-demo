@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voice-over Studio</title>
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Local render workspace</p>
+        <h1>Voice-over Studio</h1>
+      </div>
+      <div class="system-status" id="systemStatus">
+        <span class="dot muted"></span>
+        <span>Checking setup</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="control-pane" aria-label="Project controls">
+        <form id="renderForm">
+          <label class="drop-zone" for="videoInput">
+            <input id="videoInput" name="video" type="file" accept="video/*" required />
+            <span class="drop-kicker">Video</span>
+            <strong id="fileName">Choose a video file</strong>
+            <span id="fileMeta">Video stays in this browser</span>
+          </label>
+
+          <label>
+            <span>Project brief</span>
+            <textarea
+              name="brief"
+              rows="5"
+              placeholder="Example: A product walkthrough showing how a user uploads a file, reviews the result, and exports the final asset."
+            ></textarea>
+          </label>
+
+          <label>
+            <span>High-level moments</span>
+            <textarea
+              name="beats"
+              rows="4"
+              placeholder="One moment per line. Optional."
+            ></textarea>
+          </label>
+
+          <div class="split-fields">
+            <label>
+              <span>Audience</span>
+              <input name="audience" type="text" value="customers" />
+            </label>
+            <label>
+              <span>Tone</span>
+              <select name="tone">
+                <option value="executive">Executive</option>
+                <option value="crisp">Crisp</option>
+                <option value="warm">Warm</option>
+              </select>
+            </label>
+          </div>
+
+          <fieldset class="pace-control">
+            <legend>Pace</legend>
+            <label>
+              <input type="radio" name="pace" value="calm" />
+              <span>Calm</span>
+            </label>
+            <label>
+              <input type="radio" name="pace" value="standard" checked />
+              <span>Standard</span>
+            </label>
+            <label>
+              <input type="radio" name="pace" value="brisk" />
+              <span>Brisk</span>
+            </label>
+          </fieldset>
+
+          <details>
+            <summary>Advanced</summary>
+            <label>
+              <span>Voice ID override</span>
+              <input name="voice_id" id="voiceId" type="text" placeholder="Uses .env by default" />
+            </label>
+            <label>
+              <span>Custom script</span>
+              <textarea
+                name="script"
+                rows="5"
+                placeholder="Optional. If provided, the app splits this script across the video timeline."
+              ></textarea>
+            </label>
+          </details>
+
+          <button class="primary-button" type="submit" id="renderButton">
+            <span class="button-icon">▶</span>
+            <span>Generate voice-over</span>
+          </button>
+        </form>
+      </section>
+
+      <section class="stage" aria-label="Video preview and output">
+        <div class="video-shell source-shell">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Source</p>
+              <h2>Input video</h2>
+            </div>
+            <span id="sourceDuration">No video loaded</span>
+          </div>
+          <video id="sourceVideo" controls playsinline></video>
+        </div>
+
+        <div class="video-shell output-shell" id="outputShell">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Output</p>
+              <h2>Synced preview</h2>
+            </div>
+            <div class="download-actions" id="downloadActions"></div>
+          </div>
+          <video id="outputVideo" controls playsinline></video>
+          <div class="empty-output" id="emptyOutput">Generated preview appears here.</div>
+        </div>
+      </section>
+
+      <aside class="timeline-pane" aria-label="Timing plan">
+        <div class="render-state" id="renderState">
+          <p class="eyebrow">Status</p>
+          <h2>Ready</h2>
+          <p id="statusCopy">Add a video and generate a synced narration plan.</p>
+        </div>
+
+        <ol class="steps" id="steps">
+          <li class="active">Plan script</li>
+          <li>Generate speech</li>
+          <li>Sync preview</li>
+          <li>Export WebM</li>
+        </ol>
+
+        <div class="timeline-head">
+          <div>
+            <p class="eyebrow">Timing</p>
+            <h2>Voice-over segments</h2>
+          </div>
+          <span id="segmentCount">0</span>
+        </div>
+        <div class="timeline" id="timeline">
+          <div class="placeholder">Segments will appear after render.</div>
+        </div>
+      </aside>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
