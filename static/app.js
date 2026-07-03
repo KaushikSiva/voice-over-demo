@@ -476,19 +476,23 @@ async function loadConfig() {
 async function readJsonResponse(response, label) {
   const text = await response.text();
   const contentType = response.headers.get("content-type") || "";
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Continue below with a clearer diagnostic.
+  }
+
   if (!contentType.includes("application/json")) {
     const startsWithHtml = text.trimStart().startsWith("<");
     if (startsWithHtml) {
       throw new Error(`The ${label} API returned HTML instead of JSON. Check that EdgeOne Cloud Functions are enabled and redeploy the latest GitHub commit.`);
     }
-    throw new Error(`The ${label} API returned ${contentType || "an unknown content type"}.`);
+    const snippet = text.trim().slice(0, 220);
+    throw new Error(`The ${label} API returned ${contentType || "an unknown content type"}: ${snippet || "empty response"}`);
   }
 
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`The ${label} API returned invalid JSON.`);
-  }
+  throw new Error(`The ${label} API returned invalid JSON.`);
 }
 
 videoInput.addEventListener("change", () => {
