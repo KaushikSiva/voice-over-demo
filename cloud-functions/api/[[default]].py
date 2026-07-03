@@ -1,16 +1,30 @@
 from __future__ import annotations
 
 import json
+import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 
-from voiceover_core import ClientError, build_render_response, public_config
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+try:
+    from voiceover_core import ClientError, build_render_response, public_config
+    IMPORT_ERROR = None
+except Exception as exc:
+    ClientError = None
+    build_render_response = None
+    public_config = None
+    IMPORT_ERROR = repr(exc)
 
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path.rstrip("/")
         if path == "/api/config":
+            if IMPORT_ERROR or public_config is None:
+                self.send_json({"error": f"Function import failed: {IMPORT_ERROR}"}, 500)
+                return
             self.send_json(public_config(), 200)
             return
         self.send_json({"error": "Not found.", "path": path}, 404)
@@ -22,6 +36,10 @@ class handler(BaseHTTPRequestHandler):
             return
 
         try:
+            if IMPORT_ERROR or build_render_response is None:
+                self.send_json({"error": f"Function import failed: {IMPORT_ERROR}"}, 500)
+                return
+
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length).decode("utf-8") if content_length else "{}"
             payload = json.loads(body or "{}")

@@ -1,14 +1,28 @@
 from __future__ import annotations
 
 import json
+import sys
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 
-from voiceover_core import ClientError, build_render_response
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+try:
+    from voiceover_core import ClientError, build_render_response
+    IMPORT_ERROR = None
+except Exception as exc:
+    ClientError = None
+    build_render_response = None
+    IMPORT_ERROR = repr(exc)
 
 
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
+            if IMPORT_ERROR or build_render_response is None:
+                self.send_json({"error": f"Function import failed: {IMPORT_ERROR}"}, 500)
+                return
+
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length).decode("utf-8") if content_length else "{}"
             payload = json.loads(body or "{}")

@@ -28,6 +28,7 @@ async function copyClean(source, target) {
 await cp(path.join(root, "static", "index.html"), path.join(dist, "index.html"));
 await copyClean(path.join(root, "static"), path.join(dist, "static"));
 await copyClean(path.join(root, "cloud-functions"), path.join(dist, "cloud-functions"));
+await copyClean(path.join(root, "edge-functions"), path.join(dist, "edge-functions"));
 await cp(path.join(root, "edgeone.json"), path.join(dist, "edgeone.json"));
 
 const packageForDist = {

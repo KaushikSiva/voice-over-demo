@@ -762,7 +762,7 @@ class AppHandler(BaseHTTPRequestHandler):
         if path == "/":
             self.serve_file(STATIC_DIR / "index.html")
             return
-        if path == "/api/config":
+        if path in {"/api/config", "/edge-api/config"}:
             self.send_json(
                 {
                     "mode": "local",
@@ -789,7 +789,7 @@ class AppHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urllib.parse.urlparse(self.path).path
-        if path != "/api/render":
+        if path not in {"/api/render", "/edge-api/render"}:
             self.send_json({"error": "Not found."}, HTTPStatus.NOT_FOUND)
             return
 

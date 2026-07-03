@@ -24,6 +24,8 @@ let renderedResult = null;
 let audioSegments = [];
 let generatedUrls = [];
 let exportUrl = null;
+let activeApiBase = null;
+const API_BASES = ["/api", "/edge-api"];
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds)) return "0:00";
@@ -465,12 +467,43 @@ async function exportSyncedWebM() {
 
 async function loadConfig() {
   try {
-    const response = await fetch("/api/config");
-    const config = await readJsonResponse(response, "config");
+    const config = await fetchApi("/config", {}, "config");
     setSystemStatus(config);
   } catch {
     systemStatus.innerHTML = `<span class="dot bad"></span><span>Server unavailable</span>`;
   }
+}
+
+async function fetchApi(path, options, label) {
+  const bases = activeApiBase
+    ? [activeApiBase, ...API_BASES.filter((base) => base !== activeApiBase)]
+    : API_BASES;
+  let lastError = null;
+
+  for (const base of bases) {
+    try {
+      const response = await fetch(`${base}${path}`, options);
+      const result = await readJsonResponse(response, label);
+      if (!response.ok) {
+        const message = result.error || `${label} failed.`;
+        if (response.status === 404 && /not found/i.test(message)) {
+          lastError = new Error(message);
+          continue;
+        }
+        throw new Error(message);
+      }
+      activeApiBase = base;
+      return result;
+    } catch (error) {
+      lastError = error;
+      if (/not found/i.test(error.message) || /returned HTML/i.test(error.message)) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw lastError || new Error(`${label} API is unavailable.`);
 }
 
 async function readJsonResponse(response, label) {
@@ -542,17 +575,13 @@ form.addEventListener("submit", async (event) => {
 
   try {
     await waitForMetadata(sourceVideo);
-    const response = await fetch("/api/render", {
+    const result = await fetchApi("/render", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(collectPayload()),
-    });
-    const result = await readJsonResponse(response, "render");
-    if (!response.ok) {
-      throw new Error(result.error || "Render failed.");
-    }
+    }, "render");
 
     stopProgressLoop();
     renderedResult = result;
