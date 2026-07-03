@@ -330,6 +330,15 @@ def voice_is_library_like(voice: dict) -> bool:
     return bool(sharing.get("enabled_in_library") or sharing.get("public_owner_id") or sharing.get("original_voice_id"))
 
 
+def voice_is_allowed_for_free_api(voice: dict, allow_default: bool = False) -> bool:
+    category = str(voice.get("category", "")).strip().lower()
+    if category in {"cloned", "professional", "instant_voice_clone", "professional_voice_clone"}:
+        return False
+    if voice_is_library_like(voice):
+        return False
+    return category == "generated" or (allow_default and category == "premade")
+
+
 def choose_available_voice_id(exclude: set[str] | None = None) -> str:
     exclude = exclude or set()
     queries = [
@@ -345,17 +354,17 @@ def choose_available_voice_id(exclude: set[str] | None = None) -> str:
             voice_id = str(voice.get("voice_id", "")).strip()
             if not voice_id or voice_id in exclude:
                 continue
-            if params.get("voice_type") != "default" and voice_is_library_like(voice):
+            if not voice_is_allowed_for_free_api(voice, allow_default=params.get("voice_type") == "default"):
                 continue
             usable.append(voice)
 
         if usable:
-            preferred_categories = {"generated": 0, "cloned": 1, "premade": 2, "professional": 3}
+            preferred_categories = {"generated": 0, "premade": 1}
             usable.sort(key=lambda item: preferred_categories.get(str(item.get("category", "")), 9))
             return str(usable[0]["voice_id"])
 
     raise ClientError(
-        "No API-usable ElevenLabs voice was found for this free account. In ElevenLabs, create or add a voice under My Voices, then try again.",
+        "No API-usable ElevenLabs voice was found for this plan. Create a generated voice in ElevenLabs My Voices, or upgrade the account to use cloned/library voices through the API.",
         402,
     )
 
@@ -407,6 +416,18 @@ def elevenlabs_tts(text: str, voice_id: str, previous_text: str, next_text: str)
         raise ClientError(f"Could not reach ElevenLabs: {exc.reason}", 502) from exc
 
 
+def should_retry_with_another_voice(error: Exception) -> bool:
+    message = str(error)
+    blocked_codes = {
+        "paid_plan_required",
+        "subscription_required",
+        "ivc_not_permitted",
+        "voice_not_found",
+        "voice_not_allowed",
+    }
+    return any(code in message for code in blocked_codes)
+
+
 def build_render_response(payload: dict) -> dict:
     try:
         duration = round(float(payload.get("duration", 0)), 2)
@@ -438,13 +459,16 @@ def build_render_response(payload: dict) -> dict:
     for index, segment in enumerate(segments):
         previous_text = segments[index - 1].text if index > 0 else ""
         next_text = segments[index + 1].text if index < len(segments) - 1 else ""
-        try:
-            audio = elevenlabs_tts(segment.text, voice_id, previous_text, next_text)
-        except ClientError as exc:
-            if "paid_plan_required" not in str(exc):
-                raise
-            voice_id = choose_available_voice_id({voice_id})
-            audio = elevenlabs_tts(segment.text, voice_id, previous_text, next_text)
+        excluded_voice_ids = {voice_id}
+        for attempt in range(4):
+            try:
+                audio = elevenlabs_tts(segment.text, voice_id, previous_text, next_text)
+                break
+            except ClientError as exc:
+                if not should_retry_with_another_voice(exc) or attempt == 3:
+                    raise
+                voice_id = choose_available_voice_id(excluded_voice_ids)
+                excluded_voice_ids.add(voice_id)
         segment.audio_mime = "audio/mpeg"
         segment.audio_base64 = base64.b64encode(audio).decode("ascii")
 

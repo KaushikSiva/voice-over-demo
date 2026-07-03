@@ -322,6 +322,15 @@ function voiceIsLibraryLike(voice) {
   return Boolean(sharing.enabled_in_library || sharing.public_owner_id || sharing.original_voice_id);
 }
 
+function voiceIsAllowedForFreeApi(voice, allowDefault = false) {
+  const category = String(voice?.category || "").trim().toLowerCase();
+  if (["cloned", "professional", "instant_voice_clone", "professional_voice_clone"].includes(category)) {
+    return false;
+  }
+  if (voiceIsLibraryLike(voice)) return false;
+  return category === "generated" || (allowDefault && category === "premade");
+}
+
 async function chooseAvailableVoiceId(env, exclude = new Set()) {
   const queries = [
     { voice_type: "non-community", page_size: "100" },
@@ -335,20 +344,27 @@ async function chooseAvailableVoiceId(env, exclude = new Set()) {
     const usable = voices.filter((voice) => {
       const voiceId = String(voice.voice_id || "").trim();
       if (!voiceId || exclude.has(voiceId)) return false;
-      if (params.voice_type !== "default" && voiceIsLibraryLike(voice)) return false;
+      if (!voiceIsAllowedForFreeApi(voice, params.voice_type === "default")) return false;
       return true;
     });
 
     if (usable.length) {
-      const priority = { generated: 0, cloned: 1, premade: 2, professional: 3 };
+      const priority = { generated: 0, premade: 1 };
       usable.sort((a, b) => (priority[a.category] ?? 9) - (priority[b.category] ?? 9));
       return usable[0].voice_id;
     }
   }
 
   throw clientError(
-    "No API-usable ElevenLabs voice was found for this free account. In ElevenLabs, create or add a voice under My Voices, then try again.",
+    "No API-usable ElevenLabs voice was found for this plan. Create a generated voice in ElevenLabs My Voices, or upgrade the account to use cloned/library voices through the API.",
     402,
+  );
+}
+
+function shouldRetryWithAnotherVoice(error) {
+  const message = String(error?.message || "");
+  return ["paid_plan_required", "subscription_required", "ivc_not_permitted", "voice_not_found", "voice_not_allowed"].some((code) =>
+    message.includes(code),
   );
 }
 
@@ -372,18 +388,22 @@ async function buildRenderResponse(payload, env) {
   }
 
   let activeVoiceId = voiceId || await chooseAvailableVoiceId(env);
+  const excludedVoiceIds = new Set([activeVoiceId]);
 
   for (let index = 0; index < segments.length; index += 1) {
     const segment = segments[index];
     const previousText = index > 0 ? segments[index - 1].text : "";
     const nextText = index < segments.length - 1 ? segments[index + 1].text : "";
     let audio;
-    try {
-      audio = await elevenLabsTts(segment.text, activeVoiceId, previousText, nextText, env);
-    } catch (error) {
-      if (!String(error.message || "").includes("paid_plan_required")) throw error;
-      activeVoiceId = await chooseAvailableVoiceId(env, new Set([activeVoiceId]));
-      audio = await elevenLabsTts(segment.text, activeVoiceId, previousText, nextText, env);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        audio = await elevenLabsTts(segment.text, activeVoiceId, previousText, nextText, env);
+        break;
+      } catch (error) {
+        if (!shouldRetryWithAnotherVoice(error) || attempt === 3) throw error;
+        activeVoiceId = await chooseAvailableVoiceId(env, excludedVoiceIds);
+        excludedVoiceIds.add(activeVoiceId);
+      }
     }
     segment.audio_mime = "audio/mpeg";
     segment.audio_base64 = base64Encode(audio);

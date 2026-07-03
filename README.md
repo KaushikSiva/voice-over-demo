@@ -61,7 +61,7 @@ edgeone pages deploy
 
 If the ElevenLabs key is missing, the app still creates the timed script plan so you can review timing before generating audio.
 
-Free ElevenLabs accounts cannot use public Voice Library voices through the API. The app asks ElevenLabs for an API-usable voice in your account automatically.
+Free ElevenLabs accounts cannot use public Voice Library voices or instant cloned voices through the API. The app asks ElevenLabs for an API-usable generated voice in your account automatically. If none exists, create a generated voice in ElevenLabs My Voices or upgrade the account.
 
 ## Notes
 
